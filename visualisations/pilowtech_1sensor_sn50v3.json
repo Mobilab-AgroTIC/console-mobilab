@@ -68,8 +68,7 @@
     {
       "editorMode": "code",
       "format": "table",
-      "rawQuery": true,
-      "rawSql": "SELECT \r\n  $__time(\"time\"), \r\n  adc1 \r\nFROM sn50v3 \r\nWHERE name = 'NOM_DU_CAPTEUR' \r\n  AND $__timeFilter(\"time\")\r\n",
+      "rawSql": "SELECT $__time(\"time\"), adc1\nFROM sn50v3\nWHERE name = 'NOM_DU_CAPTEUR'\n  AND $__timeFilter(\"time\")\nORDER BY \"time\" ASC",
       "refId": "A",
       "sql": {
         "columns": [
@@ -93,15 +92,7 @@
             "type": "function"
           }
         ],
-        "groupBy": [
-          {
-            "property": {
-              "type": "string"
-            },
-            "type": "groupBy"
-          }
-        ],
-        "limit": 50,
+        "groupBy": [],
         "whereJsonTree": {
           "children1": [
             {
@@ -124,14 +115,41 @@
                 ]
               },
               "type": "rule"
+            },
+            {
+              "type": "rule",
+              "id": "2b8be2c1-497d-4aaf-8263-591fecdeae1b",
+              "properties": {
+                "fieldSrc": "field",
+                "field": "time",
+                "operator": "macros",
+                "value": [
+                  "timeFilter"
+                ],
+                "valueSrc": [
+                  "value"
+                ],
+                "valueType": [
+                  "datetime"
+                ]
+              }
             }
           ],
           "id": "999ba9bb-0123-4456-b89a-b19ef8d5dc7d",
           "type": "group"
         },
-        "whereString": "name = 'NOM_DU_CAPTEUR'"
+        "whereString": "(name = 'NOM_DU_CAPTEUR' AND $__timeFilter(time))",
+        "orderBy": {
+          "type": "property",
+          "property": {
+            "type": "string",
+            "name": "time"
+          }
+        },
+        "orderByDirection": "ASC"
       },
-      "table": "sn50v3"
+      "table": "sn50v3",
+      "rawQuery": true
     }
   ],
   "datasource": {

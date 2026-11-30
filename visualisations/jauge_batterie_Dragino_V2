@@ -52,41 +52,12 @@
   "targets": [
     {
       "datasource": {
-        "type": "influxdb",
-        "uid": "ae2ff4ubdzf28f"
+        "type": "grafana-postgresql-datasource"
       },
-      "groupBy": [],
-      "measurement": "devices",
-      "orderByTime": "ASC",
-      "policy": "autogen",
       "refId": "A",
-      "resultFormat": "time_series",
-      "select": [
-        [
-          {
-            "params": [
-              "battery"
-            ],
-            "type": "field"
-          },
-          {
-            "params": [
-              " / 1000"
-            ],
-            "type": "math"
-          }
-        ]
-      ],
-      "tags": [
-        {
-          "key": "name::field",
-          "operator": "=",
-          "value": "nom_du_capteur"
-        }
-      ],
       "format": "table",
-      "rawSql": "SELECT $__time(\"time\"), battery FROM sw3l WHERE name = 'NOM_DU_CAPTEUR' LIMIT 50 ",
-      "editorMode": "builder",
+      "rawSql": "SELECT $__time(\"time\"), battery\nFROM sw3l\nWHERE name = 'NOM_DU_CAPTEUR'\n  AND $__timeFilter(\"time\")\nORDER BY \"time\" ASC",
+      "editorMode": "code",
       "sql": {
         "columns": [
           {
@@ -109,15 +80,7 @@
             ]
           }
         ],
-        "groupBy": [
-          {
-            "type": "groupBy",
-            "property": {
-              "type": "string"
-            }
-          }
-        ],
-        "limit": 50,
+        "groupBy": [],
         "whereJsonTree": {
           "id": "89aaa9ba-0123-4456-b89a-b19e6b709e19",
           "type": "group",
@@ -142,12 +105,39 @@
                   null
                 ]
               }
+            },
+            {
+              "type": "rule",
+              "id": "9e90f114-5e17-4608-b8f5-e232bf3b6cf4",
+              "properties": {
+                "fieldSrc": "field",
+                "field": "time",
+                "operator": "macros",
+                "value": [
+                  "timeFilter"
+                ],
+                "valueSrc": [
+                  "value"
+                ],
+                "valueType": [
+                  "datetime"
+                ]
+              }
             }
           ]
         },
-        "whereString": "name = 'NOM_DU_CAPTEUR'"
+        "whereString": "(name = 'NOM_DU_CAPTEUR' AND $__timeFilter(time))",
+        "orderBy": {
+          "type": "property",
+          "property": {
+            "type": "string",
+            "name": "time"
+          }
+        },
+        "orderByDirection": "ASC"
       },
-      "table": "sw3l"
+      "table": "sw3l",
+      "rawQuery": true
     }
   ],
   "datasource": {
