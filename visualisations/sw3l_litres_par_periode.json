@@ -1,0 +1,96 @@
+{
+  "id": 31,
+  "type": "barchart",
+  "title": "Consommation d'eau par jour - sw3l-01",
+  "gridPos": {
+    "x": 0,
+    "y": 0,
+    "h": 8,
+    "w": 12
+  },
+  "datasource": {
+    "type": "grafana-postgresql-datasource"
+  },
+  "fieldConfig": {
+    "defaults": {
+      "custom": {
+        "lineWidth": 1,
+        "fillOpacity": 80,
+        "gradientMode": "none",
+        "axisPlacement": "auto",
+        "axisLabel": "",
+        "axisColorMode": "text",
+        "axisBorderShow": false,
+        "axisCenteredZero": false,
+        "scaleDistribution": {
+          "type": "linear"
+        },
+        "hideFrom": {
+          "tooltip": false,
+          "viz": false,
+          "legend": false
+        },
+        "thresholdsStyle": {
+          "mode": "off"
+        }
+      },
+      "color": {
+        "mode": "fixed",
+        "fixedColor": "semi-dark-blue"
+      },
+      "mappings": [],
+      "min": 0,
+      "decimals": 1,
+      "unit": "litre",
+      "thresholds": {
+        "mode": "absolute",
+        "steps": [
+          {
+            "color": "blue",
+            "value": null
+          }
+        ]
+      }
+    },
+    "overrides": []
+  },
+  "pluginVersion": "12.1.1",
+  "targets": [
+    {
+      "refId": "A",
+      "datasource": {
+        "type": "grafana-postgresql-datasource"
+      },
+      "editorMode": "code",
+      "format": "table",
+      "rawQuery": true,
+      "rawSql": "-- Litres consommés par période, en barres\n-- 1) Remplacez sw3l-01 par le nom de votre capteur\n-- 2) Remplacez 450 par le nombre d'impulsions pour 1 litre de votre débitmètre (004 : 450 / 006 : 390 / 010 : 64 / 020 : 12)\n-- 3) Pas de temps : sur la ligne WITH reglages juste en dessous, remplacez 'day' par 'hour' (heure), 'week' (semaine) ou 'month' (mois)\nWITH reglages AS (SELECT 'day'::text AS pas, 450.0 AS impulsions_par_litre),\nmesures AS (\n  SELECT \"time\", pulse,\n         pulse - LAG(pulse) OVER (ORDER BY \"time\") AS delta\n  FROM sw3l\n  WHERE name = 'sw3l-01'\n    AND \"time\" BETWEEN $__timeFrom()::timestamptz - INTERVAL '1 day' AND $__timeTo()::timestamptz\n),\nperiodes AS (\n  SELECT date_trunc(r.pas, m.\"time\"::timestamptz, 'Europe/Paris') AS debut,\n         CASE WHEN m.delta >= 0 THEN m.delta ELSE m.pulse END AS impulsions\n  FROM mesures m, reglages r\n  WHERE m.delta IS NOT NULL\n    AND $__timeFilter(m.\"time\")\n)\nSELECT\n  to_char(p.debut AT TIME ZONE 'Europe/Paris',\n          CASE r.pas WHEN 'hour'  THEN 'DD/MM HH24\"h\"'\n                     WHEN 'day'   THEN 'DD/MM/YYYY'\n                     WHEN 'week'  THEN '\"Semaine du \"DD/MM'\n                     ELSE 'MM/YYYY' END) AS \"Période\",\n  ROUND(SUM(p.impulsions) / r.impulsions_par_litre, 1) AS \"Litres\"\nFROM periodes p, reglages r\nGROUP BY p.debut, r.pas, r.impulsions_par_litre\nORDER BY p.debut"
+    }
+  ],
+  "options": {
+    "orientation": "vertical",
+    "xField": "Période",
+    "showValue": "auto",
+    "stacking": "none",
+    "groupWidth": 0.7,
+    "barWidth": 0.8,
+    "barRadius": 0.05,
+    "fullHighlight": false,
+    "xTickLabelRotation": -45,
+    "xTickLabelSpacing": 100,
+    "xTickLabelMaxLength": 20,
+    "tooltip": {
+      "mode": "single",
+      "sort": "none",
+      "hideZeros": false
+    },
+    "legend": {
+      "showLegend": true,
+      "displayMode": "list",
+      "placement": "bottom",
+      "calcs": [
+        "sum"
+      ]
+    }
+  }
+}
