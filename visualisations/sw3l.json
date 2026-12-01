@@ -68,9 +68,9 @@
   "pluginVersion": "12.1.1",
   "targets": [
     {
-      "editorMode": "builder",
+      "editorMode": "code",
       "format": "table",
-      "rawSql": "SELECT pulse, $__time(\"time\") FROM sw3l WHERE name = 'sw3l-01' LIMIT 50 ",
+      "rawSql": "SELECT pulse, $__time(\"time\")\nFROM sw3l\nWHERE name = 'sw3l-01'\n  AND $__timeFilter(\"time\")\nORDER BY \"time\" ASC",
       "refId": "raw_data",
       "sql": {
         "columns": [
@@ -95,7 +95,6 @@
           }
         ],
         "groupBy": [],
-        "limit": 50,
         "whereJsonTree": {
           "children1": [
             {
@@ -118,15 +117,42 @@
                   null
                 ]
               }
+            },
+            {
+              "type": "rule",
+              "id": "a9cfbe81-ee70-4a13-8b88-c58d38aa05b9",
+              "properties": {
+                "fieldSrc": "field",
+                "field": "time",
+                "operator": "macros",
+                "value": [
+                  "timeFilter"
+                ],
+                "valueSrc": [
+                  "value"
+                ],
+                "valueType": [
+                  "datetime"
+                ]
+              }
             }
           ],
           "id": "889aaaa9-0123-4456-b89a-b19e6b66652b",
           "type": "group"
         },
-        "whereString": "name = 'sw3l-01'"
+        "whereString": "(name = 'sw3l-01' AND $__timeFilter(time))",
+        "orderBy": {
+          "type": "property",
+          "property": {
+            "type": "string",
+            "name": "time"
+          }
+        },
+        "orderByDirection": "ASC"
       },
       "table": "sw3l",
-      "hide": true
+      "hide": true,
+      "rawQuery": true
     },
     {
       "refId": "litres",
