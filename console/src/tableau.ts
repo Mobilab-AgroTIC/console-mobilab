@@ -1,7 +1,7 @@
 // Tableaux Grafana d'une ferme (spec V3 §9.5), fonctions pures : mêmes entrées, même sortie.
 //  - « Mes capteurs » (page d'accueil) : un bloc par capteur, sur le modèle du tableau Saint Thomas de Simon :
-//    toutes ses courbes sur un seul graphique, jauge de pile, courbe de pile, signal radio ;
-//  - « Résumé » : état de tous les capteurs, piles et signal radio côte à côte.
+//    toutes ses courbes sur un seul graphique, jauge de pile (en %), courbe de pile (en volts), signal radio ;
+//  - « Résumé » : état de tous les capteurs, piles (en volts) et signal radio côte à côte.
 import type { Catalogue, Modele, DefMesure } from "./catalogue.js";
 import { nomCommercial } from "./catalogue.js";
 
@@ -34,8 +34,10 @@ const SEUILS_SNR = { mode: "absolute", steps: [{ color: "red", value: null }, { 
 
 // Bulles d'aide (i) des graphiques, en markdown.
 const AIDE = {
-  pile: (aChanger: number) => "Niveau de pile au fil du temps, en %. Les couleurs suivent les seuils : vert au-dessus de 60 %, " +
-    `jaune de 40 à 60 %, orange de ${aChanger} à 40 %, rouge sous ${aChanger} % : pile à changer.\n\n` +
+  pile: "Tension de la pile au fil du temps, en volts. L'axe se cale sur les valeurs pour bien voir la baisse : " +
+    "quelques centièmes de volt y paraissent beaucoup. Au survol, le niveau estimé en % s'affiche aussi.",
+  couleursPile: (aChanger: number) => "Couleurs et pointillés : vert au-dessus de 60 %, jaune de 40 à 60 %, " +
+    `orange de ${aChanger} à 40 %, rouge sous ${aChanger} %. ` +
     "Le froid fait baisser la tension : une petite baisse la nuit ou en hiver est normale.",
   signal: "Qualité de réception des messages de ce capteur par l'antenne (passerelle).\n\n" +
     "**RSSI** (dBm, axe de gauche, fond coloré) : puissance du signal reçu, de -50 (très bon) à -120 (faible). " +
@@ -44,8 +46,8 @@ const AIDE = {
     "jusqu'à -10, ça passe ; en dessous, c'est la limite.",
   etat: (aChanger: number) => "Un capteur par ligne : dernières valeurs reçues, niveau de pile " +
     `(en rouge sous ${aChanger} % : à changer) et heure du dernier message. Un clic sur un en-tête trie le tableau.`,
-  piles: (aChanger: number) => "Niveau de pile de chaque capteur, en %. Pointillés : 60 %, 40 % et " +
-    `${aChanger} % ; sous ${aChanger} %, la pile est à changer.`,
+  piles: (correspondances: string) => "Tension de la pile de chaque capteur, en volts ; le niveau en % est dans le tableau " +
+    `« État de mes capteurs ».\n\n${correspondances}`,
   rssi: "Puissance du signal reçu de chaque capteur (dBm). Fond coloré : bleu au-dessus de -50 (très bon), vert jusqu'à -80, " +
     "jaune jusqu'à -110, orange jusqu'à -120, rouge en dessous : capteur trop loin, des messages se perdent.",
   snr: "Netteté du signal de chaque capteur par rapport au bruit (dB). Vert au-dessus de 0 (très bon), " +
@@ -138,9 +140,38 @@ function panneauCourbes(slug: string, c: CapteurTableau, defs: DefMesure[], m?: 
   };
 }
 
-/** Seuils de couleur de la pile en % : rouge sous le seuil « à changer », puis orange, jaune, vert. */
-const seuilsPile = (aChanger: number) => ({ mode: "absolute", steps: [{ color: "red", value: null }, { color: "orange", value: aChanger },
-  { color: "#EAB839", value: 40 }, { color: "green", value: 60 }] });
+/** Tension (mV) où la courbe de la pile passe à pct %, comme le seuil « à changer » du catalogue (faible_mv). */
+function mvPourPct(courbe: [number, number][], pct: number): number {
+  for (let i = 1; i < courbe.length; i++) {
+    const [mvH, pH] = courbe[i - 1], [mvB, pB] = courbe[i];
+    if (pct <= pH && pct >= pB) return Math.round(mvB + (pct - pB) * (mvH - mvB) / (pH - pB));
+  }
+  return courbe[courbe.length - 1][0];
+}
+
+const volts = (mv: number) => `${(mv / 1000).toFixed(2).replace(".", ",")} V`;
+
+/** Correspondance tension → % d'une courbe de pile, du plein au vide, seuil « à changer » compris (bulles d'aide). */
+function paliers(courbe: [number, number][], aChanger: number): string[] {
+  const points = courbe.some(([, p]) => p === aChanger) ? courbe : [...courbe, [mvPourPct(courbe, aChanger), aChanger] as [number, number]];
+  return [...points].sort((a, b) => b[0] - a[0]).map(([mv, p], i, t) =>
+    `${volts(mv)}${i === 0 ? " et plus" : i === t.length - 1 ? " et moins" : ""} : ${p} %${p === aChanger ? ", pile à changer" : ""}`);
+}
+
+/** « 2 × Alcaline 1,5 V (AA, AAA) » : la pile du modèle (piles.yaml), ou "" si le catalogue ne la donne pas. */
+function nomPile(m: Modele, cat: Catalogue): string {
+  const b = m.batterie || {};
+  const pile = b.pile ? cat.piles?.piles?.[b.pile] : undefined;
+  return pile ? `${Number(b.elements || 1) > 1 ? `${b.elements} × ` : ""}${pile.libelle || b.pile}` : "";
+}
+
+/** Seuils de couleur de la pile en % : rouge sous le seuil « à changer », puis orange, jaune, vert.
+ *  Avec la courbe de la pile : les mêmes seuils en volts, pour les courbes de tension. */
+const seuilsPile = (aChanger: number, courbe?: [number, number][]) => {
+  const v = (pct: number) => courbe ? mvPourPct(courbe, pct) / 1000 : pct;
+  return { mode: "absolute", steps: [{ color: "red", value: null }, { color: "orange", value: v(aChanger) },
+    { color: "#EAB839", value: v(40) }, { color: "green", value: v(60) }] };
+};
 
 /** Dernière tension de pile : le % pour la jauge, et la tension en texte (« 2,99 V »). En série temporelle, Grafana fait
  *  de cette colonne texte une étiquette du champ « Pile », que la jauge affiche en petit sous le pourcentage. */
@@ -153,9 +184,8 @@ function sqlDernierePile(c: CapteurTableau, m: Modele): string {
 }
 
 function aideJauge(m: Modele, cat: Catalogue, aChanger: number): string {
-  const b = m.batterie || {};
-  const pile = b.pile ? cat.piles?.piles?.[b.pile] : undefined;
-  const quoi = pile ? `\n\nCe capteur fonctionne avec ${Number(b.elements || 1) > 1 ? `${b.elements} × ` : ""}${pile.libelle || b.pile}. ${pile.aide || ""}` : "";
+  const pile = m.batterie?.pile ? cat.piles?.piles?.[m.batterie.pile] : undefined;
+  const quoi = pile ? `\n\nCe capteur fonctionne avec ${nomPile(m, cat)}. ${pile.aide || ""}` : "";
   return "Niveau de pile estimé d'après la dernière tension reçue (en petit sous le pourcentage) et la courbe d'usure de la pile : " +
     `le pourcentage suit ce qui reste, pas la tension.${quoi}\n\nSous ${aChanger} %, la pile est à changer ` +
     "(une alerte arrive aussi dans Telegram).";
@@ -179,26 +209,33 @@ function panneauJaugePile(slug: string, c: CapteurTableau, m: Modele, aChanger: 
   };
 }
 
-/** Courbe de pile d'un capteur, en % : ligne et remplissage aux couleurs des seuils, seuils en pointillés. */
-function panneauBatterie(slug: string, c: CapteurTableau, m: Modele, aChanger: number) {
+/** Courbe de pile d'un capteur, en volts (on voit la tension baisser même quand le % reste à 100) : ligne et
+ *  remplissage aux couleurs des seuils, seuils en pointillés. Le % estimé n'est pas tracé : il n'apparaît qu'au survol. */
+function panneauBatterie(slug: string, c: CapteurTableau, m: Modele, aChanger: number, cat: Catalogue) {
   const courbe = m.batterie?.courbe;
-  const valeur = courbe ? sqlPourcentage("avg(value)", courbe) : "avg(value)";
-  const sql = `SELECT $__timeGroupAlias(time, $__interval), ${valeur} AS "Pile"\nFROM public.measures\n` +
+  const niveau = courbe ? `, ${sqlPourcentage("avg(value)", courbe, true)} AS "Niveau estimé"` : "";
+  const sql = `SELECT $__timeGroupAlias(time, $__interval), round(avg(value)) / 1000.0 AS "Tension"${niveau}\nFROM public.measures\n` +
     `WHERE $__timeFilter(time)\n  AND dev_eui = ${sqlTexte(c.dev_eui)}\n  AND metric = 'battery_mv'\nGROUP BY 1\nORDER BY 1`;
-  const seuils = courbe ? seuilsPile(aChanger)
-    : { mode: "absolute", steps: [{ color: "red", value: null }, { color: "green", value: Number(m.batterie?.faible_mv || 2800) }] };
+  const seuils = courbe ? seuilsPile(aChanger, courbe)
+    : { mode: "absolute", steps: [{ color: "red", value: null }, { color: "green", value: Number(m.batterie?.faible_mv || 2800) / 1000 }] };
+  const pile = nomPile(m, cat);
+  const description = AIDE.pile + (courbe
+    ? `\n\n${pile ? `Pile : ${pile}. ` : ""}Correspondance :\n\n${paliers(courbe, aChanger).map(l => `- ${l}`).join("\n")}\n\n${AIDE.couleursPile(aChanger)}`
+    : "");
   return {
-    type: "timeseries", title: "Pile", description: AIDE.pile(aChanger), datasource: source(slug), targets: [cible(slug, sql)],
+    type: "timeseries", title: "Pile", description, datasource: source(slug), targets: [cible(slug, sql)],
     fieldConfig: {
       defaults: {
-        ...(courbe ? { unit: "percent", min: 0, max: 100 } : { unit: "mvolt" }), decimals: 0, color: { mode: "thresholds" },
-        thresholds: seuils,
+        unit: "volt", color: { mode: "thresholds" }, thresholds: seuils,
         custom: { drawStyle: "line", lineInterpolation: "linear", lineWidth: 2, fillOpacity: 25, gradientMode: "scheme",
           showPoints: "always", pointSize: 4, spanNulls: 2 * 86400000, thresholdsStyle: { mode: "dashed" } },
       },
-      overrides: [],
+      overrides: courbe ? [{ matcher: { id: "byName", options: "Niveau estimé" }, properties: [
+        { id: "unit", value: "percent" }, { id: "decimals", value: 0 }, { id: "min", value: 0 }, { id: "max", value: 100 },
+        { id: "thresholds", value: seuilsPile(aChanger) }, { id: "custom.axisPlacement", value: "hidden" },
+        { id: "custom.hideFrom", value: { legend: true, tooltip: false, viz: true } }] }] : [],
     },
-    options: { legend: { showLegend: false, displayMode: "list", placement: "bottom" }, tooltip: { mode: "single", sort: "none" } },
+    options: { legend: { showLegend: false, displayMode: "list", placement: "bottom" }, tooltip: { mode: "multi", sort: "none" } },
   };
 }
 
@@ -287,9 +324,9 @@ export function construireTableau(ferme: Ferme, capteurs: CapteurTableau[], cat:
     if (pile) poser(panneauJaugePile(slug, c, m, aChanger, cat), x, haut, 3, 8);
     const xDroite = pile ? x + 3 : x, wDroite = 24 - xDroite;
     if (pile && radio) {
-      poser(panneauBatterie(slug, c, m, aChanger), xDroite, haut, wDroite, 4);
+      poser(panneauBatterie(slug, c, m, aChanger, cat), xDroite, haut, wDroite, 4);
       poser(panneauSignal(slug, c), xDroite, haut + 4, wDroite, 4);
-    } else if (pile) poser(panneauBatterie(slug, c, m, aChanger), xDroite, haut, wDroite, 8);
+    } else if (pile) poser(panneauBatterie(slug, c, m, aChanger, cat), xDroite, haut, wDroite, 8);
     else if (radio) poser(panneauSignal(slug, c), xDroite, haut, wDroite, 8);
     y = haut + 8;
   }
@@ -314,11 +351,11 @@ export function construireResume(ferme: Ferme, capteurs: CapteurTableau[], cat: 
 
   // Pile en % selon la courbe de chaque modèle (un modèle sans courbe : case vide).
   const avecCourbe = modelesAvecCourbe(actifs, cat);
-  const pileCase = (v: string, pas5: boolean, colonne = "model_key") => avecCourbe.length
-    ? `CASE ${colonne} ${avecCourbe.map(m => `WHEN ${sqlTexte(m.cle)} THEN ${sqlPourcentage(v, m.batterie!.courbe!, pas5)}`).join("\n         ")} END`
+  const pileCase = avecCourbe.length
+    ? `CASE model_key ${avecCourbe.map(m => `WHEN ${sqlTexte(m.cle)} THEN ${sqlPourcentage("battery_mv", m.batterie!.courbe!, true)}`).join("\n         ")} END`
     : "NULL::numeric";
   const sqlEtat = `SELECT name AS "Capteur", last_values->>'resume' AS "Dernières valeurs",\n` +
-    `       ${pileCase("battery_mv", true)} AS "Pile", last_seen AS "Vu"\nFROM public.capteurs WHERE ttn_status <> 'supprime' ORDER BY name`;
+    `       ${pileCase} AS "Pile", last_seen AS "Vu"\nFROM public.capteurs WHERE ttn_status <> 'supprime' ORDER BY name`;
   const hEtat = Math.min(16, 4 + Math.max(1, actifs.length));   // titre, en-tête, puis une ligne par capteur
   poser({
     type: "table", title: actifs.length ? "État de mes capteurs" : "Aucun capteur pour l'instant.", description: AIDE.etat(aChanger),
@@ -335,14 +372,25 @@ export function construireResume(ferme: Ferme, capteurs: CapteurTableau[], cat: 
 
   const y = 2 + hEtat;
   if (avecCourbe.length) {
-    const sqlPiles = `SELECT $__timeGroupAlias(m.time, $__interval), c.name AS metric, ${pileCase("avg(m.value)", false, "c.model_key")} AS value\n` +
+    // Tension en volts ; une correspondance tension → % par pile de la ferme dans la bulle d'aide (les seuils en volts
+    // dépendent de la pile, ils ne se tracent pas pour toute la ferme).
+    const sqlPiles = `SELECT $__timeGroupAlias(m.time, $__interval), c.name AS metric, round(avg(m.value)) / 1000.0 AS value\n` +
       `FROM public.measures m JOIN public.capteurs c USING (dev_eui)\n` +
-      `WHERE $__timeFilter(m.time) AND m.metric = 'battery_mv' AND c.ttn_status <> 'supprime'\nGROUP BY 1, 2, c.model_key\nORDER BY 1`;
+      `WHERE $__timeFilter(m.time) AND m.metric = 'battery_mv' AND c.ttn_status <> 'supprime'\nGROUP BY 1, 2\nORDER BY 1`;
+    const parPile = new Map<string, { courbe: [number, number][]; modeles: string[] }>();
+    for (const m of avecCourbe) {
+      const nom = nomPile(m, cat) || "Pile";
+      const p = parPile.get(nom) || { courbe: m.batterie!.courbe!, modeles: [] };
+      if (!p.modeles.includes(nomCommercial(m))) p.modeles.push(nomCommercial(m));
+      parPile.set(nom, p);
+    }
+    const correspondances = [...parPile].map(([nom, p]) => `**${nom}** (${p.modeles.join(", ")}) : ${paliers(p.courbe, aChanger).join(" · ")}`)
+      .join("\n\n");
     poser({
-      type: "timeseries", title: "Piles", description: AIDE.piles(aChanger), datasource: source(slug), targets: [cible(slug, sqlPiles)],
-      fieldConfig: { defaults: { unit: "percent", min: 0, max: 100, decimals: 0, thresholds: seuilsPile(aChanger),
+      type: "timeseries", title: "Piles", description: AIDE.piles(correspondances), datasource: source(slug), targets: [cible(slug, sqlPiles)],
+      fieldConfig: { defaults: { unit: "volt",
         custom: { drawStyle: "line", lineInterpolation: "linear", lineWidth: 2, fillOpacity: 0, showPoints: "always", pointSize: 3,
-          spanNulls: 2 * 86400000, thresholdsStyle: { mode: "dashed" } } },
+          spanNulls: 2 * 86400000 } },
         overrides: [] },
       options: { legend: { displayMode: "list", placement: "bottom", showLegend: true }, tooltip: { mode: "multi", sort: "none" } },
     }, 0, y, 8, 8);

@@ -190,18 +190,28 @@ describe("tableau « Mes capteurs » (spec §9.5)", () => {
     expect(props("temperature")).toMatchObject({ displayName: "Température", unit: "celsius", "custom.axisPlacement": "right",
       color: { mode: "fixed", fixedColor: "green" }, "custom.axisSoftMin": -5, "custom.axisSoftMax": 40 });
     expect(props("humidity")).toMatchObject({ unit: "percent", "custom.axisPlacement": "left", color: { mode: "fixed", fixedColor: "blue" } });
-    // Pile en % (courbe du modèle) : couleurs des seuils (rouge sous 20 %), seuils en pointillés ; tension brute en V
     // Jauge en % ; la tension, étiquette du champ, s'affiche sous le pourcentage
     expect(p[2].fieldConfig.defaults).toMatchObject({ unit: "percent", displayName: "${__field.labels.tension}" });
     expect(p[2].targets[0].rawSql).toContain(`replace(to_char(value / 1000.0, 'FM0.00'), '.', ',') || ' V' AS tension`);
-    expect(p[3].fieldConfig.defaults.thresholds.steps.map((x: any) => [x.color, x.value])).toEqual([["red", null], ["orange", 20], ["#EAB839", 40], ["green", 60]]);
+    // Courbe de pile en volts : seuils 20, 40 et 60 % convertis par la courbe (2 alcalines), en pointillés ;
+    // le % estimé (par 5, comme la jauge) n'est pas tracé, il s'affiche au survol
+    expect(p[3].fieldConfig.defaults.unit).toBe("volt");
+    expect(p[3].fieldConfig.defaults.thresholds.steps.map((x: any) => [x.color, x.value])).toEqual([["red", null], ["orange", 2.462], ["#EAB839", 2.6], ["green", 2.74]]);
     expect(p[3].fieldConfig.defaults.custom).toMatchObject({ gradientMode: "scheme", thresholdsStyle: { mode: "dashed" } });
+    expect(p[3].targets[0].rawSql).toContain(`round(avg(value)) / 1000.0 AS "Tension", (SELECT CASE WHEN p > 0 THEN greatest(5, round(p / 5) * 5)`);
+    expect(p[3].targets[0].rawSql).toContain(`AS "Niveau estimé"`);
+    expect(p[3].fieldConfig.overrides[0].matcher.options).toBe("Niveau estimé");
+    expect(p[3].fieldConfig.overrides[0].properties).toContainEqual({ id: "custom.hideFrom", value: { legend: true, tooltip: false, viz: true } });
+    expect(p[3].options.tooltip.mode).toBe("multi");
+    // Bulle d'aide : la correspondance tension → % de la pile du capteur, seuil « à changer » compris
+    expect(p[3].description).toContain("Pile : 2 × Alcaline 1,5 V (AA, AAA). Correspondance :\n\n- 3,10 V et plus : 100 %\n- 2,90 V : 80 %");
+    expect(p[3].description).toContain("- 2,46 V : 20 %, pile à changer\n- 2,40 V : 12 %\n- 2,30 V et moins : 0 %");
     // Signal : fond aux couleurs du RSSI, SNR en pointillés sur l'axe de droite
     const rssi = p[4].fieldConfig.overrides.find((o: any) => o.matcher.options === "RSSI").properties;
     expect(rssi).toContainEqual({ id: "custom.thresholdsStyle", value: { mode: "area" } });
     expect((a as any).links[0].url).toBe("/d/resume-f0042");
   });
-  it("Résumé : état de tous les capteurs (pile en %), piles et signal radio", () => {
+  it("Résumé : état de tous les capteurs (pile en %), piles (en volts) et signal radio", () => {
     const capteurs = [
       { dev_eui: "a84041000181b2c3", name: "Serre nord", model_key: "dragino-lht52", ttn_status: "connecte", last_values: { temperature: { v: 14 } } },
       { dev_eui: "a84041000181b2c5", name: "Alambic", model_key: "dragino-lsn50v2-d2x", ttn_status: "connecte", last_values: { temp_red: { v: 80 } } },
@@ -211,7 +221,12 @@ describe("tableau « Mes capteurs » (spec §9.5)", () => {
     expect(r.panels.map((x: any) => x.title)).toEqual(["", "État de mes capteurs", "Piles", "Signal radio : RSSI (dBm)", "Signal radio : SNR (dB)"]);
     const json = JSON.stringify(r);
     expect(json).toContain(`WHEN 'dragino-lht52' THEN (SELECT CASE WHEN p > 0 THEN greatest(5, round(p / 5) * 5) ELSE 0 END FROM (SELECT CASE WHEN battery_mv >= 3100 THEN 100`);
-    expect(json).toContain(`CASE c.model_key WHEN 'dragino-lht52' THEN round(CASE WHEN avg(m.value) >= 3100`);
+    const piles = r.panels.find((x: any) => x.title === "Piles");
+    expect(piles.targets[0].rawSql).toContain(`c.name AS metric, round(avg(m.value)) / 1000.0 AS value`);
+    expect(piles.fieldConfig.defaults.unit).toBe("volt");
+    // Une correspondance par pile de la ferme, avec ses modèles
+    expect(piles.description).toContain("**2 × Alcaline 1,5 V (AA, AAA)** (Dragino LHT52) : 3,10 V et plus : 100 % · 2,90 V : 80 %");
+    expect(piles.description).toMatch(/\*\*Lithium 3,6 V [^*]+\*\* \(Dragino LSN50v2-D22, D23\) : 3,50 V et plus : 100 % · 3,40 V : 50 % · 3,30 V : 20 %, pile à changer/);
     expect(json).not.toContain("tenant");
   });
   it("choix du modèle : un bouton par modèle, ce qui est écrit sur l'étiquette puis l'usage", () => {
