@@ -1,8 +1,10 @@
-3.1.5
+3.1.6
 # Journal des versions de la console Mobilab, la plus récente en haut.
 # La première ligne est la version en service : la console et Node-RED la lisent et rechargent le
 # catalogue dans la minute quand elle change. Les lignes « # » sont des commentaires.
 #
+# 3.1.6  18/12/2026  courbes de pile : échelle de la pile vide à la pleine, vrais seuils en volts,
+#                    % estimé enfin visible au survol ; jauge de pile sur 4 colonnes (titre entier)
 # 3.1.5  11/12/2026  Grafana : courbes de pile en volts (on voit la baisse), % estimé au survol,
 #                    correspondance tension → % dans la bulle d'aide ; la jauge reste en %
 # 3.1.4  28/11/2026  passage à Grafana 13.0.2 (correctifs de sécurité ; console et tableaux inchangés)

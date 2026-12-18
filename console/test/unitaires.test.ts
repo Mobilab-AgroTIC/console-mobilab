@@ -178,7 +178,7 @@ describe("tableau « Mes capteurs » (spec §9.5)", () => {
     const p = a.panels as any[];
     expect(p.filter(x => x.type === "row").map(x => x.title)).toEqual(["Serre nord"]);
     expect(p.map(x => [x.type, x.title, x.gridPos.x, x.gridPos.w, x.gridPos.h])).toEqual([
-      ["row", "Serre nord", 0, 24, 1], ["timeseries", "Température & Humidité", 0, 12, 8], ["gauge", "Pile", 12, 3, 8],
+      ["row", "Serre nord", 0, 24, 1], ["timeseries", "Température & Humidité", 0, 11, 8], ["gauge", "Pile", 11, 4, 8],
       ["timeseries", "Pile", 15, 9, 4], ["timeseries", "Signal radio", 15, 9, 4]]);
     // Chaque graphique a sa bulle d'aide (i)
     expect(p.filter(x => x.type !== "row").every(x => x.description?.length > 40)).toBe(true);
@@ -191,8 +191,7 @@ describe("tableau « Mes capteurs » (spec §9.5)", () => {
       color: { mode: "fixed", fixedColor: "green" }, "custom.axisSoftMin": -5, "custom.axisSoftMax": 40 });
     expect(props("humidity")).toMatchObject({ unit: "percent", "custom.axisPlacement": "left", color: { mode: "fixed", fixedColor: "blue" } });
     // Jauge en % ; la tension, étiquette du champ, s'affiche sous le pourcentage
-    expect(p[2].fieldConfig.defaults).toMatchObject({ unit: "percent", displayName: "${__field.labels.tension}" });
-    expect(p[2].targets[0].rawSql).toContain(`replace(to_char(value / 1000.0, 'FM0.00'), '.', ',') || ' V' AS tension`);
+    expect(p[2].fieldConfig.defaults).toMatchObject({ unit: "percent", displayName: "${__field.labels.tension}" });    expect(p[2].targets[0].rawSql).toContain(`replace(to_char(value / 1000.0, 'FM0.00'), '.', ',') || ' V' AS tension`);
     // Courbe de pile en volts : seuils 20, 40 et 60 % convertis par la courbe (2 alcalines), en pointillés ;
     // le % estimé (par 5, comme la jauge) n'est pas tracé, il s'affiche au survol
     expect(p[3].fieldConfig.defaults.unit).toBe("volt");
@@ -201,7 +200,12 @@ describe("tableau « Mes capteurs » (spec §9.5)", () => {
     expect(p[3].targets[0].rawSql).toContain(`round(avg(value)) / 1000.0 AS "Tension", (SELECT CASE WHEN p > 0 THEN greatest(5, round(p / 5) * 5)`);
     expect(p[3].targets[0].rawSql).toContain(`AS "Niveau estimé"`);
     expect(p[3].fieldConfig.overrides[0].matcher.options).toBe("Niveau estimé");
-    expect(p[3].fieldConfig.overrides[0].properties).toContainEqual({ id: "custom.hideFrom", value: { legend: true, tooltip: false, viz: true } });
+    // Échelle de la pile vide (2 × 1,15 V) à la pile pleine (2 × 1,55 V)
+    expect(p[3].fieldConfig.defaults.custom).toMatchObject({ axisSoftMin: 2.3, axisSoftMax: 3.1 });
+    // Le % reste dans le tracé (sinon Grafana 13 le retire de l'infobulle), mais sans trait, point ni seuils
+    expect(Object.fromEntries(p[3].fieldConfig.overrides[0].properties.map((q: any) => [q.id, q.value]))).toMatchObject({
+      "custom.hideFrom": { legend: true, tooltip: false, viz: false }, "custom.lineWidth": 0, "custom.fillOpacity": 0,
+      "custom.showPoints": "never", "custom.thresholdsStyle": { mode: "off" } });
     expect(p[3].options.tooltip.mode).toBe("multi");
     // Bulle d'aide : la correspondance tension → % de la pile du capteur, seuil « à changer » compris
     expect(p[3].description).toContain("Pile : 2 × Alcaline 1,5 V (AA, AAA). Correspondance :\n\n- 3,10 V et plus : 100 %\n- 2,90 V : 80 %");
@@ -224,6 +228,8 @@ describe("tableau « Mes capteurs » (spec §9.5)", () => {
     const piles = r.panels.find((x: any) => x.title === "Piles");
     expect(piles.targets[0].rawSql).toContain(`c.name AS metric, round(avg(m.value)) / 1000.0 AS value`);
     expect(piles.fieldConfig.defaults.unit).toBe("volt");
+    // De la plus basse pile vide (2 alcalines : 2,3 V) à la plus haute pile pleine (lithium : 3,5 V)
+    expect(piles.fieldConfig.defaults.custom).toMatchObject({ axisSoftMin: 2.3, axisSoftMax: 3.5 });
     // Une correspondance par pile de la ferme, avec ses modèles
     expect(piles.description).toContain("**2 × Alcaline 1,5 V (AA, AAA)** (Dragino LHT52) : 3,10 V et plus : 100 % · 2,90 V : 80 %");
     expect(piles.description).toMatch(/\*\*Lithium 3,6 V [^*]+\*\* \(Dragino LSN50v2-D22, D23\) : 3,50 V et plus : 100 % · 3,40 V : 50 % · 3,30 V : 20 %, pile à changer/);

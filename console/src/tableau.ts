@@ -34,8 +34,8 @@ const SEUILS_SNR = { mode: "absolute", steps: [{ color: "red", value: null }, { 
 
 // Bulles d'aide (i) des graphiques, en markdown.
 const AIDE = {
-  pile: "Tension de la pile au fil du temps, en volts. L'axe se cale sur les valeurs pour bien voir la baisse : " +
-    "quelques centièmes de volt y paraissent beaucoup. Au survol, le niveau estimé en % s'affiche aussi.",
+  pile: "Tension de la pile au fil du temps, en volts, sur une échelle qui va de la pile vide à la pile pleine. " +
+    "Au survol, le niveau estimé en % s'affiche aussi.",
   couleursPile: (aChanger: number) => "Couleurs et pointillés : vert au-dessus de 60 %, jaune de 40 à 60 %, " +
     `orange de ${aChanger} à 40 %, rouge sous ${aChanger} %. ` +
     "Le froid fait baisser la tension : une petite baisse la nuit ou en hiver est normale.",
@@ -209,8 +209,13 @@ function panneauJaugePile(slug: string, c: CapteurTableau, m: Modele, aChanger: 
   };
 }
 
+/** Échelle d'une courbe de tension : de la pile vide à la pile pleine (courbe de piles.yaml), élargie si les valeurs en sortent. */
+const axePile = (courbe: [number, number][]) => ({ axisSoftMin: courbe[courbe.length - 1][0] / 1000, axisSoftMax: courbe[0][0] / 1000 });
+
 /** Courbe de pile d'un capteur, en volts (on voit la tension baisser même quand le % reste à 100) : ligne et
- *  remplissage aux couleurs des seuils, seuils en pointillés. Le % estimé n'est pas tracé : il n'apparaît qu'au survol. */
+ *  remplissage aux couleurs des seuils, seuils en pointillés, échelle de la pile vide à la pile pleine.
+ *  Le % estimé n'apparaît qu'au survol : série tracée sans trait ni point ni seuils (Grafana 13 retire de l'infobulle
+ *  une série masquée par hideFrom.viz, vu sur un banc le 17/12/2026). */
 function panneauBatterie(slug: string, c: CapteurTableau, m: Modele, aChanger: number, cat: Catalogue) {
   const courbe = m.batterie?.courbe;
   const niveau = courbe ? `, ${sqlPourcentage("avg(value)", courbe, true)} AS "Niveau estimé"` : "";
@@ -228,12 +233,14 @@ function panneauBatterie(slug: string, c: CapteurTableau, m: Modele, aChanger: n
       defaults: {
         unit: "volt", color: { mode: "thresholds" }, thresholds: seuils,
         custom: { drawStyle: "line", lineInterpolation: "linear", lineWidth: 2, fillOpacity: 25, gradientMode: "scheme",
-          showPoints: "always", pointSize: 4, spanNulls: 2 * 86400000, thresholdsStyle: { mode: "dashed" } },
+          showPoints: "always", pointSize: 4, spanNulls: 2 * 86400000, thresholdsStyle: { mode: "dashed" }, ...(courbe ? axePile(courbe) : {}) },
       },
       overrides: courbe ? [{ matcher: { id: "byName", options: "Niveau estimé" }, properties: [
         { id: "unit", value: "percent" }, { id: "decimals", value: 0 }, { id: "min", value: 0 }, { id: "max", value: 100 },
-        { id: "thresholds", value: seuilsPile(aChanger) }, { id: "custom.axisPlacement", value: "hidden" },
-        { id: "custom.hideFrom", value: { legend: true, tooltip: false, viz: true } }] }] : [],
+        { id: "thresholds", value: seuilsPile(aChanger) }, { id: "custom.thresholdsStyle", value: { mode: "off" } },
+        { id: "custom.axisPlacement", value: "hidden" }, { id: "custom.hideFrom", value: { legend: true, tooltip: false, viz: false } },
+        { id: "custom.lineWidth", value: 0 }, { id: "custom.fillOpacity", value: 0 }, { id: "custom.showPoints", value: "never" },
+        { id: "custom.pointSize", value: 1 }] }] : [],
     },
     options: { legend: { showLegend: false, displayMode: "list", placement: "bottom" }, tooltip: { mode: "multi", sort: "none" } },
   };
@@ -318,11 +325,12 @@ export function construireTableau(ferme: Ferme, capteurs: CapteurTableau[], cat:
 
     poser({ type: "row", title: c.name, collapsed: false, panels: [] }, 0, y, 24, 1);
     const haut = y + 1;
-    const largeurCourbes = pile ? 12 : 15;
+    // Jauge sur 4 colonnes : sur 3, le titre « Pile » est coupé sur un écran de portable
+    const largeurCourbes = pile ? 11 : 15;
     if (noms.length) poser(panneauCourbes(slug, c, noms.map(n => definitionDe(m, n, definition)), m), 0, haut, largeurCourbes, 8);
     const x = noms.length ? largeurCourbes : 0;
-    if (pile) poser(panneauJaugePile(slug, c, m, aChanger, cat), x, haut, 3, 8);
-    const xDroite = pile ? x + 3 : x, wDroite = 24 - xDroite;
+    if (pile) poser(panneauJaugePile(slug, c, m, aChanger, cat), x, haut, 4, 8);
+    const xDroite = pile ? x + 4 : x, wDroite = 24 - xDroite;
     if (pile && radio) {
       poser(panneauBatterie(slug, c, m, aChanger, cat), xDroite, haut, wDroite, 4);
       poser(panneauSignal(slug, c), xDroite, haut + 4, wDroite, 4);
@@ -390,7 +398,10 @@ export function construireResume(ferme: Ferme, capteurs: CapteurTableau[], cat: 
       type: "timeseries", title: "Piles", description: AIDE.piles(correspondances), datasource: source(slug), targets: [cible(slug, sqlPiles)],
       fieldConfig: { defaults: { unit: "volt",
         custom: { drawStyle: "line", lineInterpolation: "linear", lineWidth: 2, fillOpacity: 0, showPoints: "always", pointSize: 3,
-          spanNulls: 2 * 86400000 } },
+          spanNulls: 2 * 86400000,
+          // De la plus basse pile vide à la plus haute pile pleine de la ferme
+          axisSoftMin: Math.min(...avecCourbe.map(m => axePile(m.batterie!.courbe!).axisSoftMin)),
+          axisSoftMax: Math.max(...avecCourbe.map(m => axePile(m.batterie!.courbe!).axisSoftMax)) } },
         overrides: [] },
       options: { legend: { displayMode: "list", placement: "bottom", showLegend: true }, tooltip: { mode: "multi", sort: "none" } },
     }, 0, y, 8, 8);
